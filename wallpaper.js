@@ -48,6 +48,7 @@
   const rawPalette = DATA.palette || ['#ffffff'];
   const BASE_COLORS = rawPalette.length;
   const PALETTE_NORMAL = new Array(BASE_COLORS);
+  const PALETTE_BACK   = new Array(BASE_COLORS);
   const PALETTE_BRIGHT = new Array(BASE_COLORS);
   const PALETTE_DIM    = new Array(BASE_COLORS);
 
@@ -56,25 +57,25 @@
     const r = parseInt(hex.slice(1, 3), 16);
     const g = parseInt(hex.slice(3, 5), 16);
     const b = parseInt(hex.slice(5, 7), 16);
-    // Boost slightly (+15%) so full-color characters pop vividly on pure black
-    const nr = Math.min(255, Math.round(r * 1.15));
-    const ng = Math.min(255, Math.round(g * 1.15));
-    const nb = Math.min(255, Math.round(b * 1.15));
-    PALETTE_NORMAL[i] = `rgb(${nr},${ng},${nb})`;
+    // Use exact calibrated photo tones (zero highlight clipping)
+    PALETTE_NORMAL[i] = `rgb(${r},${g},${b})`;
 
-    const br = Math.min(255, Math.round(nr * 1.24 + 22));
-    const bg = Math.min(255, Math.round(ng * 1.24 + 22));
-    const bb = Math.min(255, Math.round(nb * 1.24 + 22));
+    // Velvety 34% self-color backing eliminates dark-teal optical bleed between letters
+    PALETTE_BACK[i] = `rgb(${Math.round(r * 0.34)},${Math.round(g * 0.34)},${Math.round(b * 0.34)})`;
+
+    const br = Math.min(255, Math.round(r * 1.18 + 18));
+    const bg = Math.min(255, Math.round(g * 1.18 + 18));
+    const bb = Math.min(255, Math.round(b * 1.18 + 18));
     PALETTE_BRIGHT[i] = `rgb(${br},${bg},${bb})`;
 
-    const dr = Math.round(nr * 0.36);
-    const dg = Math.round(ng * 0.36);
-    const db = Math.round(nb * 0.36);
+    const dr = Math.round(r * 0.36);
+    const dg = Math.round(g * 0.36);
+    const db = Math.round(b * 0.36);
     PALETTE_DIM[i] = `rgb(${dr},${dg},${db})`;
   }
 
   // Eyelid skin tone for natural blinking
-  const LID_SKIN_COLOR = 'rgb(192,148,128)';
+  const LID_SKIN_COLOR = 'rgb(216,174,145)';
   const LASH_COLOR     = 'rgb(28,22,22)';
   const CATCH_COLOR    = 'rgb(255,248,246)';
   const PINK_DUST_PAL  = [
@@ -219,9 +220,10 @@
   const bucketY    = Array.from({ length: TOTAL_BUCKETS }, () => []);
   const bucketCnt  = new Int32Array(TOTAL_BUCKETS);
 
-  // Silhouette backing positions (prevents glowing background text from bleeding through her face)
-  const maskX = new Float32Array(N);
-  const maskY = new Float32Array(N);
+  // Per-color velvety self-color backing buckets (prevents dark-teal gaps from muddying skin tones)
+  const maskBucketX   = Array.from({ length: BASE_COLORS }, () => []);
+  const maskBucketY   = Array.from({ length: BASE_COLORS }, () => []);
+  const maskBucketCnt = new Int32Array(BASE_COLORS);
   let maskCnt = 0;
 
   // =========================================================================
@@ -916,7 +918,7 @@
   const CAPTIONS = [
     'Every single star shines a little brighter because of you...',
     '“Phoolon ka taaron ka sabka kehna hai, ek hazaaron mein meri behna hai...”',
-    'World’s Best Sister — Always proud of you, Pushti ✦',
+    'World’s Best Sister — Always proud of you, Ben ✦',
   ];
 
   function updateCaption(elapsed) {
@@ -969,6 +971,7 @@
     const faceBreathX = Math.sin(elapsed * 0.42) * 0.14 * liveRamp;
 
     bucketCnt.fill(0);
+    maskBucketCnt.fill(0);
     maskCnt = 0;
 
     const scale = camera.scale;
@@ -1161,8 +1164,10 @@
       if (sx < -24 || sx > vw + 24 || sy < -24 || sy > vh + 24) continue;
 
       if (isLocked) {
-        maskX[maskCnt] = offX + bx * scale;
-        maskY[maskCnt] = offY + by * scale;
+        const mc = baseColor[i];
+        const mp = maskBucketCnt[mc]++;
+        maskBucketX[mc][mp] = offX + bx * scale;
+        maskBucketY[mc][mp] = offY + by * scale;
         maskCnt++;
       }
 
@@ -1391,14 +1396,20 @@
       ctx.fill();
       ctx.restore();
 
-      // Midnight-blended soft silhouette backing so lanterns & text never bleed through her face
-      const mw = CELL_W * scale * 1.46;
-      const mh = CELL_H * scale * 1.46;
+      // Velvety 34% self-color backing per cell so her face stays warm, smooth & luminous
+      const mw = CELL_W * scale * 1.42;
+      const mh = CELL_H * scale * 1.42;
       const halfW = mw * 0.5;
       const halfH = mh * 0.5;
-      ctx.fillStyle = 'rgba(2, 11, 15, 0.96)';
-      for (let m = 0; m < maskCnt; m++) {
-        ctx.fillRect(maskX[m] - halfW, maskY[m] - halfH, mw, mh);
+      for (let c = 0; c < BASE_COLORS; c++) {
+        const cnt = maskBucketCnt[c];
+        if (cnt === 0) continue;
+        ctx.fillStyle = PALETTE_BACK[c];
+        const mxs = maskBucketX[c];
+        const mys = maskBucketY[c];
+        for (let m = 0; m < cnt; m++) {
+          ctx.fillRect(mxs[m] - halfW, mys[m] - halfH, mw, mh);
+        }
       }
     }
 
